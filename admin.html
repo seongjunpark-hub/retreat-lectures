@@ -39,6 +39,9 @@
       <div class="field"><label for="reqName">이름</label><input id="reqName" maxlength="30" placeholder="예: 김OO 간사"></div>
       <div class="field"><label for="reqDistrict">담당 지구</label>
         <select id="reqDistrict"><option value="">선택하세요</option><option>안동</option><option>영주</option><option>경주</option><option>김천구미</option><option>포항</option><option value="*">전체</option></select></div>
+      <div class="field hidden" id="reqCampusWrap"><label for="reqCampus">본인 캠퍼스</label>
+        <select id="reqCampus"></select>
+        <input id="reqCampusEtc" class="hidden" maxlength="30" placeholder="캠퍼스(학교) 이름" style="margin-top:8px"></div>
       <button class="big" id="reqBtn">승인 요청 보내기</button>
     </div>
     <div class="card hidden" id="reqWait" style="text-align:center">
@@ -180,19 +183,40 @@ function showLogin(){ $('#loginBox').classList.remove('hidden'); $('#pendingBox'
 // ---------- 승인 요청 / 대기 ----------
 let pendingTimer = null;
 function stopPendingPoll(){ if (pendingTimer) { clearInterval(pendingTimer); pendingTimer = null; } }
+let reqCampuses = null;
+async function loadReqCampuses(){
+  if (reqCampuses) return reqCampuses;
+  const { data } = await sb.rpc('get_state');
+  reqCampuses = data?.settings?.campuses || {};
+  return reqCampuses;
+}
+function syncReqCampus(keep){
+  const d = $('#reqDistrict').value, wrap = $('#reqCampusWrap'), sel = $('#reqCampus');
+  if (!DISTRICTS.includes(d)) { wrap.classList.add('hidden'); return; }
+  const list = (reqCampuses || {})[d] || [];
+  sel.innerHTML = '<option value="">지구 전체 담당</option>' + list.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('') + '<option value="__etc">기타 (직접 입력)</option>';
+  if (keep) { if ([...sel.options].some(o => o.value === keep)) sel.value = keep; else { sel.value = '__etc'; $('#reqCampusEtc').value = keep; } }
+  $('#reqCampusEtc').classList.toggle('hidden', sel.value !== '__etc');
+  wrap.classList.remove('hidden');
+}
+$('#reqDistrict').onchange = async () => { await loadReqCampuses(); syncReqCampus(); };
+$('#reqCampus').onchange = () => { const etc = $('#reqCampus').value === '__etc'; $('#reqCampusEtc').classList.toggle('hidden', !etc); if (etc) $('#reqCampusEtc').focus(); };
+const reqCampusValue = () => $('#reqCampusWrap').classList.contains('hidden') ? '' : ($('#reqCampus').value === '__etc' ? $('#reqCampusEtc').value.trim() : $('#reqCampus').value);
+
 async function showPending(session){
   $('#loginBox').classList.add('hidden'); $('#app').classList.add('hidden'); $('#pendingBox').classList.remove('hidden');
   $('#who').classList.remove('hidden'); $('#whoEmail').textContent = session.user.email;
   const { data, error } = await sb.rpc('my_access_status');
   if (error) { toast('서버 설정이 최신이 아니에요. 최고관리자에게 알려 주세요.'); return; }
   const st = data?.status, r = data?.request;
-  if (r) { $('#reqName').value = r.name || ''; $('#reqDistrict').value = r.district || ''; }
+  await loadReqCampuses();
+  if (r) { $('#reqName').value = r.name || ''; $('#reqDistrict').value = r.district || ''; syncReqCampus(r.campus || ''); }
   const waiting = st === 'pending';
   $('#reqForm').classList.toggle('hidden', waiting);
   $('#reqWait').classList.toggle('hidden', !waiting);
-  $('#reqHint').textContent = st === 'rejected' ? '이전 요청이 승인되지 않았어요. 필요하면 다시 요청해 주세요.' : '이름과 담당 지구를 적어 보내면, 최고관리자가 승인한 뒤부터 신청 현황을 볼 수 있어요.';
+  $('#reqHint').textContent = st === 'rejected' ? '이전 요청이 승인되지 않았어요. 필요하면 다시 요청해 주세요.' : '이름, 담당 지구, 본인 캠퍼스를 골라 보내면 최고관리자가 승인한 뒤부터 신청 현황을 볼 수 있어요.';
   if (waiting) {
-    $('#reqWaitText').textContent = `${r?.name || ''}${r?.district ? ' · ' + (r.district === '*' ? '전체' : r.district) : ''} — 최고관리자가 승인하면 자동으로 화면이 열려요.`;
+    $('#reqWaitText').textContent = `${r?.name || ''}${r?.district ? ' · ' + (r.district === '*' ? '전체' : r.district) : ''}${r?.campus ? ' · ' + r.campus : ''} — 최고관리자가 승인하면 자동으로 화면이 열려요.`;
     if (!pendingTimer) pendingTimer = setInterval(async () => { const { data: ok } = await sb.rpc('is_admin'); if (ok) { toast('승인됐어요!'); boot(); } }, 15000);
   } else stopPendingPoll();
 }
@@ -200,7 +224,9 @@ $('#reqBtn').onclick = async () => {
   const name = $('#reqName').value.trim(), district = $('#reqDistrict').value;
   if (!name) { toast('이름을 입력해 주세요.'); $('#reqName').focus(); return; }
   if (!district) { toast('담당 지구를 골라 주세요.'); return; }
-  const { data, error } = await sb.rpc('request_admin_access', { p_name: name, p_district: district });
+  const campus = reqCampusValue();
+  if ($('#reqCampus').value === '__etc' && !campus) { toast('캠퍼스 이름을 입력해 주세요.'); $('#reqCampusEtc').focus(); return; }
+  const { data, error } = await sb.rpc('request_admin_access', { p_name: name, p_district: district, p_campus: campus });
   if (error || !data?.ok) { toast('요청 실패: ' + (error?.message || data?.message || '')); return; }
   if (data.status === 'admin') { boot(); return; }
   toast('승인 요청을 보냈어요.'); const { data: { session } } = await sb.auth.getSession(); showPending(session);
@@ -218,7 +244,7 @@ async function loadRequests(){
   const when = iso => new Date(iso).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' });
   $('#reqList').innerHTML = error ? '<p class="hint">요청 목록을 불러오지 못했어요.</p>'
     : list.length ? list.map(r => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)">
-      <span><b>${esc(r.name)}</b> <small style="color:var(--muted)">${esc(r.district === '*' ? '전체' : r.district)}</small><br>
+      <span><b>${esc(r.name)}</b> <small style="color:var(--muted)">${esc(r.district === '*' ? '전체' : r.district)}${r.campus ? ' · ' + esc(r.campus) : ''}</small><br>
         <small style="color:var(--muted)">${esc(r.email)} · ${when(r.created_at)}</small></span>
       <span style="display:flex;gap:6px"><button class="small" data-approve="${esc(r.email)}">간사로 승인</button><button class="danger small" data-reject="${esc(r.email)}">거절</button></span></div>`).join('')
     : '<p class="empty" style="padding:6px 0">새 요청이 없어요.</p>';
@@ -478,11 +504,11 @@ $('#saveSet').onclick = async () => {
 
 // ---------- 관리자 ----------
 async function loadAdmins(){
-  const { data, error } = await sb.from('admins').select('email,role,district').order('role').order('email');
+  const { data, error } = await sb.from('admins').select('email,role,district,campus').order('role').order('email');
   if (error) { $('#adminList').innerHTML = '<p class="hint">목록을 불러오지 못했어요. schema.sql 최신본을 SQL Editor에서 한 번 더 Run 해 주세요.</p>'; return; }
   $('#adminList').innerHTML = data.map(a => `<div class="row" style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line)">
     <span>${esc(a.email)}${a.email.toLowerCase() === myEmail ? ' <small style="color:var(--muted)">(나)</small>' : ''}<br>
-      <small style="color:var(--muted)">${a.role === 'owner' ? '최고관리자' : '간사'}${a.district ? ' · ' + esc(a.district) : ''}</small></span>
+      <small style="color:var(--muted)">${a.role === 'owner' ? '최고관리자' : '간사'}${a.district ? ' · ' + esc(a.district === '*' ? '전체' : a.district) : ''}${a.campus ? ' · ' + esc(a.campus) : ''}</small></span>
     ${a.email.toLowerCase() === myEmail ? '' : `<button class="danger small" data-rmadmin="${esc(a.email)}">삭제</button>`}</div>`).join('');
 }
 $('#addAdmin').onclick = async () => {
@@ -519,7 +545,12 @@ function campusMatch(e, c){
   if (c === ETC_OPT) return e.district === '그외';
   return e.district !== '그외' && e.campus === c;
 }
-$('#dCampus').onchange = () => renderDistrict();
+let dCampusInit = false;
+$('#dCampus').onchange = async () => {
+  me.campus = $('#dCampus').value === ETC_OPT ? '' : $('#dCampus').value;
+  renderDistrict();
+  await sb.rpc('set_my_campus', { p_campus: me.campus });
+};
 $('#blCampus').onchange = () => renderByLecture();
 
 // ---------- 우리 지구 ----------
@@ -540,6 +571,7 @@ function currentDistrict(){
 async function saveDistrict(){
   $('#dEtc').classList.toggle('hidden', $('#myDistrict').value !== '그외');
   const d = currentDistrict(); me.district = d;
+  if (dCampusInit) { me.campus = ''; $('#dCampus').value = ''; sb.rpc('set_my_campus', { p_campus: '' }); }
   await sb.rpc('set_my_district', { p_district: d });
   renderDistrict();
 }
@@ -565,6 +597,12 @@ function renderDistrict(){
   const byId = Object.fromEntries(lectures.map(l => [l.id, l]));
   const enBy = Object.fromEntries(enrolls.map(e => [skey(e.student_name, e.student_phone), e]));
   fillCampusSelect($('#dCampus'), d, students);
+  if (!dCampusInit) {
+    const pref = me.campus || '';
+    if (pref && [...$('#dCampus').options].some(o => o.value === pref)) $('#dCampus').value = pref;
+    else if (pref && !$('#dCampus').classList.contains('hidden')) { $('#dCampus').insertAdjacentHTML('beforeend', `<option value="${esc(pref)}">${esc(pref)}</option>`); $('#dCampus').value = pref; }
+    dCampusInit = true;
+  }
   const camp = $('#dCampus').classList.contains('hidden') ? '' : $('#dCampus').value;
   const all = students.filter(st => inDistrict(st, d) && campusMatch(st, camp));
   const lecOf = st => enBy[skey(st.name, st.phone)];
