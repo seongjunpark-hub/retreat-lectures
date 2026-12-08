@@ -66,12 +66,22 @@
   <!-- 우리 지구 -->
   <section data-pane="district">
     <div class="card">
+      <div id="myInfoLine" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;font-size:14px">
+        <span>내 지구: <b id="myInfoText"></b></span>
+        <button class="ghost small" id="myInfoEdit">변경</button>
+      </div>
+      <div id="myInfoForm" class="hidden" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;padding:12px;background:var(--bg);border-radius:10px">
+        <select id="miDistrict" style="width:auto"><option value="*">전체</option><option>안동</option><option>영주</option><option>경주</option><option>김천구미</option><option>포항</option></select>
+        <select id="miCampus" style="width:auto"></select>
+        <button class="small" id="miSave">저장</button><button class="ghost small" id="miCancel">취소</button>
+      </div>
       <div class="toolbar" style="margin:0">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <label for="myDistrict" style="margin:0">내 지구</label>
+          <label for="myDistrict" style="margin:0">보기</label>
           <select id="myDistrict" style="width:auto;min-width:150px"></select>
           <select id="dCampus" class="hidden" style="width:auto;min-width:150px"></select>
           <input id="dEtc" class="hidden" placeholder="지구 이름 (예: 대구)" style="width:170px">
+          <button class="ghost small hidden" id="backMine">내 지구로</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><select id="dFilter" style="width:auto"><option value="all">모두</option><option value="yes">특강 신청</option><option value="no">미신청</option></select><input id="dSearch" placeholder="이름 검색" style="width:150px"></div>
       </div>
@@ -546,11 +556,7 @@ function campusMatch(e, c){
   return e.district !== '그외' && e.campus === c;
 }
 let dCampusInit = false;
-$('#dCampus').onchange = async () => {
-  me.campus = $('#dCampus').value === ETC_OPT ? '' : $('#dCampus').value;
-  renderDistrict();
-  await sb.rpc('set_my_campus', { p_campus: me.campus });
-};
+$('#dCampus').onchange = () => renderDistrict();
 $('#blCampus').onchange = () => renderByLecture();
 
 // ---------- 우리 지구 ----------
@@ -568,15 +574,51 @@ function currentDistrict(){
   if (v === '그외') { const etc = $('#dEtc').value.trim(); return etc ? '그외(' + etc + ')' : '그외'; }
   return v;
 }
-async function saveDistrict(){
+// 보기 지구 바꾸기 — 저장하지 않음 (내 지구는 '변경' 버튼으로만)
+function viewDistrict(){
   $('#dEtc').classList.toggle('hidden', $('#myDistrict').value !== '그외');
-  const d = currentDistrict(); me.district = d;
-  if (dCampusInit) { me.campus = ''; $('#dCampus').value = ''; sb.rpc('set_my_campus', { p_campus: '' }); }
-  await sb.rpc('set_my_district', { p_district: d });
+  $('#dCampus').value = '';
   renderDistrict();
 }
-$('#myDistrict').onchange = saveDistrict;
-$('#dEtc').onchange = saveDistrict;
+$('#myDistrict').onchange = viewDistrict;
+$('#dEtc').onchange = viewDistrict;
+function isMineView(){
+  const d = currentDistrict(), c = $('#dCampus').classList.contains('hidden') ? '' : $('#dCampus').value;
+  return d === (me.district || '') && c === (me.campus || '');
+}
+function goMine(){
+  setupDistrict(); dCampusInit = false; renderDistrict();
+}
+$('#backMine').onclick = goMine;
+// 내 지구·캠퍼스 표시와 변경
+function myInfoLabel(){
+  const d = me.district || '';
+  return (d === '*' ? '전체' : d || '미지정') + (me.campus ? ' · ' + me.campus : (DISTRICTS.includes(d) ? ' · 지구 전체' : ''));
+}
+function renderMyInfo(){ $('#myInfoText').textContent = myInfoLabel(); }
+function fillMiCampus(keep){
+  const d = $('#miDistrict').value, sel = $('#miCampus');
+  if (!DISTRICTS.includes(d)) { sel.classList.add('hidden'); sel.innerHTML = ''; return; }
+  const list = [...(campusCfg[d] || [])];
+  if (keep && !list.includes(keep)) list.push(keep);
+  sel.innerHTML = '<option value="">지구 전체</option>' + list.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  sel.value = keep || ''; sel.classList.remove('hidden');
+}
+$('#myInfoEdit').onclick = () => {
+  $('#miDistrict').value = DISTRICTS.includes(me.district) ? me.district : '*';
+  fillMiCampus(me.campus || '');
+  $('#myInfoForm').classList.remove('hidden'); $('#myInfoLine').classList.add('hidden');
+};
+$('#miDistrict').onchange = () => fillMiCampus('');
+$('#miCancel').onclick = () => { $('#myInfoForm').classList.add('hidden'); $('#myInfoLine').classList.remove('hidden'); };
+$('#miSave').onclick = async () => {
+  const d = $('#miDistrict').value, c = $('#miCampus').classList.contains('hidden') ? '' : $('#miCampus').value;
+  const r1 = await sb.rpc('set_my_district', { p_district: d });
+  const r2 = await sb.rpc('set_my_campus', { p_campus: c });
+  if (r1.error || r2.error) { toast('저장 실패: ' + (r1.error || r2.error).message); return; }
+  me.district = d; me.campus = c;
+  $('#miCancel').click(); renderMyInfo(); goMine(); toast('내 지구를 바꿨어요.');
+};
 $('#dSearch').oninput = () => renderDistrict();
 $('#dFilter').onchange = () => renderDistrict();
 
@@ -588,10 +630,11 @@ function inDistrict(e, d){
 }
 const where = e => DISTRICTS.includes(e.district) ? (e.campus || '') : `${e.church || e.district}${e.follow_district ? ' (그외·' + e.follow_district + ')' : ''}`;
 function renderDistrict(){
+  renderMyInfo();
   const d = currentDistrict(), q = $('#dSearch').value.trim(), only = $('#dFilter').value;
   if (!d) {
     $('#dStats').innerHTML = '';
-    $('#dList').innerHTML = '<p class="empty">위에서 담당 지구(또는 전체 보기)를 골라 주세요. 다음에 들어올 때도 기억돼요.</p>';
+    $('#dList').innerHTML = '<p class="empty">보기에서 지구를 골라 주세요. 내 지구는 위의 [변경]으로 정할 수 있어요.</p>';
     return;
   }
   const byId = Object.fromEntries(lectures.map(l => [l.id, l]));
@@ -604,6 +647,7 @@ function renderDistrict(){
     dCampusInit = true;
   }
   const camp = $('#dCampus').classList.contains('hidden') ? '' : $('#dCampus').value;
+  $('#backMine').classList.toggle('hidden', isMineView() || !me.district);
   const all = students.filter(st => inDistrict(st, d) && campusMatch(st, camp));
   const lecOf = st => enBy[skey(st.name, st.phone)];
   const rows = all.filter(st => (!q || st.name.includes(q)) && (only === 'all' || (only === 'yes') === !!lecOf(st)))
