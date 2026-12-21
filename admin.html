@@ -410,15 +410,22 @@ function renderEnrolls(){
   const ORDER = ['안동','영주','경주','김천구미','포항'];
   const dKey = d => ORDER.includes(d) ? d : (d ? '그외' : '미입력');
   const tbl = {};
-  (students.length ? students : enrolls).forEach(e => { const k = dKey(e.district); tbl[k] ??= { 가등록: 0, 등록: 0, etc: new Set() };
-    if (e.reg_status === '등록') tbl[k].등록++; else tbl[k].가등록++;
+  const blank = () => ({ n: 0, 남: 0, 여: 0, 미정: 0 });
+  (students.length ? students : enrolls).forEach(e => { const k = dKey(e.district);
+    tbl[k] ??= { 가등록: blank(), 등록: blank(), all: blank(), etc: new Set() };
+    const g = e.gender === '남' ? '남' : e.gender === '여' ? '여' : '미정';
+    [tbl[k][e.reg_status === '등록' ? '등록' : '가등록'], tbl[k].all].forEach(b => { b.n++; b[g]++; });
     if (k === '그외') tbl[k].etc.add(e.church || e.district.replace(/^그외\(|\)$/g, '')); });
   const keys = [...ORDER, '그외', '미입력'].filter(k => tbl[k]);
-  const tot = { 가등록: 0, 등록: 0 }; keys.forEach(k => { tot.가등록 += tbl[k].가등록; tot.등록 += tbl[k].등록; });
-  $('#breakdown').innerHTML = keys.length ? `<table><tr><th>출신 지구</th><th>가등록</th><th>완등록</th><th>합계</th></tr>
-    ${keys.map(k => `<tr><td>${esc(k)}${k === '그외' && tbl[k].etc.size ? `<br><small style="color:var(--muted)">${esc([...tbl[k].etc].join(', '))}</small>` : ''}</td>
-      <td>${tbl[k].가등록}</td><td>${tbl[k].등록}</td><td><b>${tbl[k].가등록 + tbl[k].등록}</b></td></tr>`).join('')}
-    <tr><td><b>합계</b></td><td><b>${tot.가등록}</b></td><td><b>${tot.등록}</b></td><td><b>${tot.가등록 + tot.등록}</b></td></tr></table>` : '';
+  const tot = { 가등록: blank(), 등록: blank(), all: blank() };
+  keys.forEach(k => ['가등록','등록','all'].forEach(c => ['n','남','여','미정'].forEach(f => tot[c][f] += tbl[k][c][f])));
+  const showU = tot.all.미정 > 0;
+  const cell = (b, bold) => `${bold ? `<b>${b.n}</b>` : b.n} <span style="color:var(--muted);font-size:13px">(${b.남}/${b.여})</span>`;
+  const row = (label, t, bold) => `<tr><td>${label}</td><td>${cell(t.가등록, bold)}</td><td>${cell(t.등록, bold)}</td>${showU ? `<td style="color:var(--muted)">${t.all.미정}</td>` : ''}<td style="border-left:1px solid var(--line);padding-left:10px">${cell(t.all, true)}</td></tr>`;
+  $('#breakdown').innerHTML = keys.length ? `<table><tr><th>출신 지구</th><th>가등록</th><th>완등록</th>${showU ? '<th>미정</th>' : ''}<th style="border-left:1px solid var(--line);padding-left:10px">합계</th></tr>
+    ${keys.map(k => row(`${esc(k)}${k === '그외' && tbl[k].etc.size ? `<br><small style="color:var(--muted)">${esc([...tbl[k].etc].join(', '))}</small>` : ''}`, tbl[k], false)).join('')}
+    ${row('<b>합계</b>', tot, true)}</table>
+    <p class="hint" style="margin-top:8px">괄호 안은 (남/여)${showU ? ' · 성별을 아직 안 고른 학생은 괄호 숫자에서 빠지고 "성별 미정"에 따로 세요.' : ''}</p>` : '';
   const phone = p => p.length === 11 ? p.replace(/(\d{3})(\d{4})(\d{4})/, '$1-$2-$3') : p;
   const time = iso => new Date(iso).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit' });
   renderByLecture();

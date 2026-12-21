@@ -129,3 +129,6 @@ th{color:var(--muted);font-weight:600;font-size:12px}
 #enList details > summary{color:inherit}
 #dList th,#dList td,#enList th,#enList td{white-space:nowrap}
 #dList td select,#dList td input{font-size:14px}
+#breakdown th,#breakdown td{white-space:nowrap}
+#breakdown th,#breakdown td{padding-left:4px;padding-right:4px}
+#breakdown td span{font-size:12px!important}
