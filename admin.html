@@ -428,7 +428,7 @@ function renderByLecture(){
   const time = iso => new Date(iso).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' });
   const stBy = Object.fromEntries(students.map(st => [skey(st.name, st.phone), st]));
   const info = e => { const st = stBy[skey(e.student_name, e.student_phone)];
-    return st ? { ...e, district: st.district, campus: st.campus, church: st.church, follow_district: st.follow_district, grade: st.grade, soon_role: st.soon_role, reg_status: st.reg_status, attendance: st.attendance, note: st.note } : e; };
+    return st ? { ...e, district: st.district, campus: st.campus, church: st.church, follow_district: st.follow_district, grade: st.grade, soon_role: st.soon_role, reg_status: st.reg_status, attendance: st.attendance, note: st.note, gender: st.gender } : e; };
   const dsel = $('#blDistrict').value;
   fillCampusSelect($('#blCampus'), dsel, students.length ? students.map(st => ({ district: st.district, campus: st.campus, follow_district: st.follow_district })) : enrolls);
   const bcamp = $('#blCampus').classList.contains('hidden') ? '' : $('#blCampus').value;
@@ -449,8 +449,8 @@ function renderByLecture(){
         <span style="font-size:15px;color:${full ? 'var(--warn)' : 'var(--ink)'};font-weight:700;white-space:nowrap">${dsel === '*' ? '' : `${esc(fLabel)} ${rows.length}명 · `}${all.length} / ${l.capacity}명 ▾</span>
       </summary>
       <div style="padding:0 20px 18px">
-      ${rows.length ? `<div class="table-scroll"><table><tr><th>#</th><th>이름</th><th>연락처</th><th>지구</th><th>캠퍼스/교회</th><th>학년</th><th>순</th><th>등록</th><th>참석</th><th>비고</th><th>신청</th>${me.role === 'owner' ? '<th></th>' : ''}</tr>
-      ${rows.map((r, j) => `<tr><td>${j + 1}</td><td><b>${esc(r.student_name)}</b></td><td><a href="tel:${esc(r.student_phone)}">${esc(phone(r.student_phone))}</a></td><td>${esc(r.district)}</td><td>${esc(where(r))}</td><td>${esc(r.grade || '')}</td><td>${esc(r.soon_role || '')}</td><td>${esc(REG(r.reg_status))}</td><td>${esc(r.attendance || '')}</td><td>${esc(r.note || '')}</td><td style="white-space:nowrap">${time(r.created_at)}</td>
+      ${rows.length ? `<div class="table-scroll"><table><tr><th>#</th><th>이름</th><th>성별</th><th>연락처</th><th>지구</th><th>캠퍼스/교회</th><th>학년</th><th>순</th><th>등록</th><th>참석</th><th>비고</th><th>신청</th>${me.role === 'owner' ? '<th></th>' : ''}</tr>
+      ${rows.map((r, j) => `<tr><td>${j + 1}</td><td><b>${esc(r.student_name)}</b></td><td>${esc(r.gender || '')}</td><td><a href="tel:${esc(r.student_phone)}">${esc(phone(r.student_phone))}</a></td><td>${esc(r.district)}</td><td>${esc(where(r))}</td><td>${esc(r.grade || '')}</td><td>${esc(r.soon_role || '')}</td><td>${esc(REG(r.reg_status))}</td><td>${esc(r.attendance || '')}</td><td>${esc(r.note || '')}</td><td style="white-space:nowrap">${time(r.created_at)}</td>
         ${me.role === 'owner' ? `<td><button class="danger small" data-rm="${r.id}">삭제</button></td>` : ''}</tr>`).join('')}</table></div>`
       : `<p class="empty" style="padding:6px 0 0">${all.length ? '이 지구 신청자는 없어요.' : '아직 신청자가 없어요.'}</p>`}
       </div></details>`;
@@ -474,10 +474,10 @@ $('#csv').onclick = () => {
   const byId = Object.fromEntries(lectures.map(l => [l.id, l]));
   const enBy = Object.fromEntries(enrolls.map(e => [skey(e.student_name, e.student_phone), e]));
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const lines = [['이름','연락처','지구','캠퍼스','함께참여지구','교회','학년','순장/순원','등록상태','참석','비고','신청특강','강사','장소','신청시각'].map(q).join(',')];
+  const lines = [['이름','성별','연락처','지구','캠퍼스','함께참여지구','교회','학년','순장/순원','등록상태','참석','비고','신청특강','강사','장소','신청시각'].map(q).join(',')];
   const list = students.length ? students : enrolls.map(e => ({ name: e.student_name, phone: e.student_phone, district: e.district, campus: e.campus, follow_district: e.follow_district, church: e.church, grade: e.grade, soon_role: e.soon_role, reg_status: e.reg_status, note: e.note }));
   list.forEach(st => { const e = enBy[skey(st.name, st.phone)], l = e ? byId[e.lecture_id] || {} : {};
-    lines.push([st.name, st.phone, st.district, st.campus, st.follow_district, st.church, st.grade, st.soon_role, REG(st.reg_status), st.attendance, st.note,
+    lines.push([st.name, st.gender, st.phone, st.district, st.campus, st.follow_district, st.church, st.grade, st.soon_role, REG(st.reg_status), st.attendance, st.note,
       e ? l.title : '미신청', l.speaker_name, l.location, e ? new Date(e.created_at).toLocaleString('ko-KR') : ''].map(q).join(','));
   });
   const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
@@ -629,6 +629,15 @@ function inDistrict(e, d){
   return e.district === d || (e.district === '그외' && e.follow_district === d);
 }
 const where = e => DISTRICTS.includes(e.district) ? (e.campus || '') : `${e.church || e.district}${e.follow_district ? ' (그외·' + e.follow_district + ')' : ''}`;
+async function setGender(id, g, el){
+  el.disabled = true;
+  const { data, error } = await sb.rpc('staff_set_gender', { p_id: id, p_gender: g });
+  el.disabled = false;
+  if (error || !data?.ok) { toast('저장 실패: ' + (error?.message || data?.message || '')); return; }
+  const st = students.find(x => x.id === id); if (st) st.gender = g;
+  enrolls.filter(e => st && e.student_name === st.name && e.student_phone === st.phone).forEach(e => e.gender = g);
+  toast('저장했어요.'); renderDistrict();
+}
 function renderDistrict(){
   renderMyInfo();
   const d = currentDistrict(), q = $('#dSearch').value.trim(), only = $('#dFilter').value;
@@ -653,12 +662,16 @@ function renderDistrict(){
   const rows = all.filter(st => (!q || st.name.includes(q)) && (only === 'all' || (only === 'yes') === !!lecOf(st)))
     .sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const ga = all.filter(st => st.reg_status !== '등록').length, applied = all.filter(lecOf).length;
-  $('#dStats').innerHTML = `<div><b>${all.length}</b><span>등록 학생</span></div><div><b>${applied}</b><span>특강 신청</span></div><div><b>${all.length - applied}</b><span>미신청</span></div><div><b>${ga}</b><span>가등록</span></div><div><b>${all.length - ga}</b><span>완등록</span></div><div><b>${all.filter(st => st.attendance === '부분참').length}</b><span>부분참</span></div>`;
+  $('#dStats').innerHTML = `<div><b>${all.length}</b><span>등록 학생</span></div><div><b>${applied}</b><span>특강 신청</span></div><div><b>${all.length - applied}</b><span>미신청</span></div><div><b>${ga}</b><span>가등록</span></div><div><b>${all.length - ga}</b><span>완등록</span></div><div><b>${all.filter(st => st.attendance === '부분참').length}</b><span>부분참</span></div><div><b>${all.filter(st => st.gender === '남').length} / ${all.filter(st => st.gender === '여').length}</b><span>남 / 여${all.some(st => !st.gender) ? ' (미정 ' + all.filter(st => !st.gender).length + ')' : ''}</span></div>`;
   const phone = p => p.length === 11 ? p.replace(/(\d{3})(\d{4})(\d{4})/, '$1-$2-$3') : p;
   const showD = d === '*' || d === '그외';
-  $('#dList').innerHTML = rows.length ? `<table><tr><th>이름</th><th>연락처</th>${showD ? '<th>지구</th>' : ''}<th>캠퍼스/교회</th><th>학년</th><th>순</th><th>신청 특강</th><th>등록 상태</th><th>참석</th><th>비고</th><th></th></tr>
+  $('#dList').innerHTML = rows.length ? `<table><tr><th>이름</th><th>성별</th><th>연락처</th>${showD ? '<th>지구</th>' : ''}<th>캠퍼스/교회</th><th>학년</th><th>순</th><th>신청 특강</th><th>등록 상태</th><th>참석</th><th>비고</th><th></th></tr>
     ${rows.map(st => { const en = lecOf(st); return `<tr>
       <td><b>${esc(st.name)}</b></td>
+      <td><select data-gender="${st.id}" style="width:auto;padding:6px 8px;${st.gender ? '' : 'border-color:var(--warn)'}">
+        <option value=""${!st.gender ? ' selected' : ''}>미정</option>
+        <option value="남"${st.gender === '남' ? ' selected' : ''}>남</option>
+        <option value="여"${st.gender === '여' ? ' selected' : ''}>여</option></select></td>
       <td><a href="tel:${esc(st.phone)}">${esc(phone(st.phone))}</a></td>
       ${showD ? `<td>${esc(st.district)}</td>` : ''}
       <td>${esc(where(st))}</td><td>${esc(st.grade || '')}</td><td>${esc(st.soon_role || '')}</td>
@@ -704,7 +717,8 @@ $('#dList').addEventListener('click', async e => {
   loadEnrolls();
 });
 $('#dList').addEventListener('change', e => {
-  const reg = e.target.dataset.reg, note = e.target.dataset.note, att = e.target.dataset.att;
+  const reg = e.target.dataset.reg, note = e.target.dataset.note, att = e.target.dataset.att, gid = e.target.dataset.gender;
+  if (gid) { setGender(gid, e.target.value, e.target); return; }
   if (att) patchEnroll(att, { attendance: e.target.value }, e.target);
   if (reg) patchEnroll(reg, { reg_status: e.target.value }, e.target);
   if (note) patchEnroll(note, { note: e.target.value.trim().slice(0, 100) }, e.target);

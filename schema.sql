@@ -94,6 +94,8 @@ create table if not exists public.students (
   unique (name, phone)
 );
 alter table public.students add column if not exists attendance text not null default '';  -- 전참 / 부분참 (간사 입력)
+alter table public.students    add column if not exists gender text not null default '';  -- 남 / 여
+alter table public.enrollments add column if not exists gender text not null default '';
 
 -- 예전 버전에서 신청만 있던 학생들을 명단으로 옮기기
 insert into public.students (name, phone, reg_status, district, campus, grade, soon_role, follow_district, church, note)
@@ -382,9 +384,9 @@ begin
   end if;
 
   insert into enrollments (lecture_id, slot, student_name, student_phone, reg_status, district,
-                           campus, grade, soon_role, follow_district, church, note)
+                           campus, grade, soon_role, follow_district, church, note, attendance, gender)
   values (lec.id, lec.slot, st.name, st.phone, st.reg_status, st.district,
-          st.campus, st.grade, st.soon_role, st.follow_district, st.church, st.note);
+          st.campus, st.grade, st.soon_role, st.follow_district, st.church, st.note, st.attendance, st.gender);
 
   return json_build_object('ok', true, 'code', 'enrolled',
     'message', format('「%s」 신청 완료! (%s/%s)', lec.title, v_count + 1, lec.capacity));
@@ -609,6 +611,95 @@ revoke all on function public.set_my_campus(text) from public, anon;
 revoke all on function public.request_admin_access(text, text, text) from public, anon;
 grant execute on function public.set_my_campus(text) to authenticated;
 grant execute on function public.request_admin_access(text, text, text) to authenticated;
+
+-- ---------------------------------------------------------
+-- 성별 (학생 등록 시 필수, 간사 수정 가능)
+-- ---------------------------------------------------------
+create or replace function public._student_json(st students)
+returns json language sql immutable set search_path = public as $$
+  select json_build_object('name', st.name, 'phone', st.phone, 'reg', st.reg_status, 'district', st.district,
+    'campus', st.campus, 'grade', st.grade, 'soon', st.soon_role, 'follow', st.follow_district, 'church', st.church,
+    'gender', st.gender);
+$$;
+
+create or replace function public.save_student(
+  p_name text, p_phone text, p_reg_status text, p_district text, p_campus text, p_grade text,
+  p_soon_role text, p_follow_district text, p_church text, p_code text, p_is_new boolean, p_gender text
+)
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  v_name  text := btrim(coalesce(p_name, ''));
+  v_phone text := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
+  v_gender text := coalesce(p_gender, '');
+  st students;
+begin
+  if not public._code_ok(p_code) then
+    return json_build_object('ok', false, 'code', 'bad_code', 'message', '입장 코드가 맞지 않아요.');
+  end if;
+  if v_name = '' or length(v_name) > 30 or v_phone !~ '^010\d{8}$' then
+    return json_build_object('ok', false, 'code', 'invalid', 'message', '이름과 휴대폰 번호(010으로 시작하는 11자리)를 확인해 주세요.');
+  end if;
+  if v_gender not in ('', '남', '여') or (p_is_new and v_gender = '') then
+    return json_build_object('ok', false, 'code', 'invalid', 'message', '성별을 선택해 주세요.');
+  end if;
+  if coalesce(p_district, '') not in ('안동','영주','경주','김천구미','포항','그외') then
+    return json_build_object('ok', false, 'code', 'invalid', 'message', '지구를 선택해 주세요.');
+  end if;
+  if p_district <> '그외' and btrim(coalesce(p_campus, '')) = '' then
+    return json_build_object('ok', false, 'code', 'invalid', 'message', '캠퍼스를 선택해 주세요.');
+  end if;
+  if p_district = '그외' and (coalesce(p_follow_district, '') not in ('안동','영주','경주','김천구미','포항') or btrim(coalesce(p_church, '')) = '') then
+    return json_build_object('ok', false, 'code', 'invalid', 'message', '함께 참여하는 지구와 출석 교회를 입력해 주세요.');
+  end if;
+  if btrim(coalesce(p_grade, '')) = '' or coalesce(p_soon_role, '') not in ('순장','순원','해당 없음') then
+    return json_build_object('ok', false, 'code', 'invalid', 'message', '학년과 순장/순원 여부를 선택해 주세요.');
+  end if;
+
+  select * into st from students where name = v_name and phone = v_phone;
+  if found and p_is_new then
+    return json_build_object('ok', false, 'code', 'exists', 'message', '이미 등록된 이름·번호예요. "이미 등록했어요"에서 로그인해 주세요.');
+  end if;
+  if not found then
+    if coalesce(p_reg_status, '') not in ('가등록', '등록') then
+      return json_build_object('ok', false, 'code', 'invalid', 'message', '가등록/완등록 중 하나를 선택해 주세요.');
+    end if;
+    insert into students (name, phone, reg_status) values (v_name, v_phone, p_reg_status) returning * into st;
+  end if;
+
+  update students set
+    district = p_district,
+    campus = case when p_district = '그외' then '' else left(btrim(p_campus), 40) end,
+    grade = left(p_grade, 20), soon_role = p_soon_role,
+    follow_district = case when p_district = '그외' then p_follow_district else '' end,
+    church = case when p_district = '그외' then left(btrim(p_church), 40) else '' end,
+    gender = case when v_gender = '' then gender else v_gender end,
+    updated_at = now()
+  where id = st.id returning * into st;
+  update enrollments set district = st.district, campus = st.campus, grade = st.grade, soon_role = st.soon_role,
+         follow_district = st.follow_district, church = st.church, gender = st.gender
+   where student_name = st.name and student_phone = st.phone;
+
+  return json_build_object('ok', true, 'student', public._student_json(st));
+end;
+$$;
+
+create or replace function public.staff_set_gender(p_id uuid, p_gender text)
+returns json language plpgsql security definer set search_path = public as $$
+declare st students;
+begin
+  if not public.is_admin() then return json_build_object('ok', false, 'message', '권한이 없어요.'); end if;
+  if coalesce(p_gender, '') not in ('', '남', '여') then return json_build_object('ok', false, 'message', '성별 값이 올바르지 않아요.'); end if;
+  update students set gender = coalesce(p_gender, ''), updated_at = now() where id = p_id returning * into st;
+  if not found then return json_build_object('ok', false, 'message', '학생을 찾을 수 없어요.'); end if;
+  update enrollments set gender = st.gender where student_name = st.name and student_phone = st.phone;
+  return json_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.save_student(text, text, text, text, text, text, text, text, text, text, boolean, text) from public;
+grant execute on function public.save_student(text, text, text, text, text, text, text, text, text, text, boolean, text) to anon, authenticated;
+revoke all on function public.staff_set_gender(uuid, text) from public, anon;
+grant execute on function public.staff_set_gender(uuid, text) to authenticated;
 
 -- ---------------------------------------------------------
 -- 관리자 등록 — 아래 이메일을 본인 것으로 바꾸고 실행

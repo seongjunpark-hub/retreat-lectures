@@ -49,6 +49,9 @@
         <p class="hint" id="phoneMsg"></p></div>
       <p class="hint hidden" id="lockHint" style="margin:-8px 0 16px">이름·번호는 바꿀 수 없어요. 잘못 등록했다면 담당 간사에게 알려 주세요.</p>
 
+      <div class="field" id="genderWrap"><label>성별</label>
+        <div class="seg" id="genderSeg"><button type="button" data-v="남">남</button><button type="button" data-v="여">여</button></div>
+      </div>
       <div class="field" id="regWrap"><label>수련회 등록 상태</label>
         <div class="seg" id="regSeg"><button type="button" data-v="가등록">가등록</button><button type="button" data-v="등록">완등록</button></div>
       </div>
@@ -111,17 +114,19 @@ const KEY = 'rl_student_v4';
 const DISTRICTS = ['안동','영주','경주','김천구미','포항'];
 function loadProfile(){ try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
 function saveProfile(p){ try { p ? localStorage.setItem(KEY, JSON.stringify(p)) : localStorage.removeItem(KEY); } catch (e) {} }
-let reg = '', soon = '', editMode = false, mode = 'new';
+let reg = '', soon = '', gender = '', editMode = false, mode = 'new';
 const fmtPhone = v => { const d = v.replace(/\D/g, '').slice(0, 11); return d.length < 4 ? d : d.length < 8 ? d.slice(0,3) + '-' + d.slice(3) : d.slice(0,3) + '-' + d.slice(3,7) + '-' + d.slice(7); };
 const phoneOk = d => /^010\d{8}$/.test(d);
 const REGLABEL = r => r === '등록' ? '완등록' : (r || '');
 function syncSeg(){
   $$('#regSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === reg));
   $$('#soonSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === soon));
+  $$('#genderSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === gender));
   $$('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.m === mode));
 }
 $('#regSeg').onclick = e => { const b = e.target.closest('button'); if (b) { reg = b.dataset.v; syncSeg(); } };
 $('#soonSeg').onclick = e => { const b = e.target.closest('button'); if (b) { soon = b.dataset.v; syncSeg(); } };
+$('#genderSeg').onclick = e => { const b = e.target.closest('button'); if (b) { gender = b.dataset.v; syncSeg(); } };
 $('#modeSeg').onclick = e => { const b = e.target.closest('button'); if (b) showEntry(b.dataset.m); };
 
 function checkPhones(){
@@ -154,7 +159,7 @@ $('#campus').onchange = () => { const etc = $('#campus').value === '__etc'; $('#
 function fillForm(p){
   p = p || {};
   $('#name').value = p.name || ''; $('#phone').value = fmtPhone(p.phone || ''); $('#phone2').value = fmtPhone(p.phone || '');
-  reg = p.reg || ''; soon = p.soon || ''; syncSeg();
+  reg = p.reg || ''; soon = p.soon || ''; gender = p.gender || ''; syncSeg();
   $('#district').value = p.district || ''; syncDistrict();
   $('#campusEtc').value = '';
   if (p.campus) {
@@ -172,7 +177,7 @@ function readForm(){
   if (DISTRICTS.includes(d)) campus = $('#campus').classList.contains('hidden') || $('#campus').value === '__etc' ? $('#campusEtc').value.trim() : $('#campus').value;
   return {
     name: $('#name').value.trim(), phone: $('#phone').value.replace(/\D/g, ''), phone2: $('#phone2').value.replace(/\D/g, ''),
-    reg, soon, district: d, campus, grade: $('#grade').value,
+    reg, soon, gender, district: d, campus, grade: $('#grade').value,
     follow: d === '그외' ? $('#follow').value : '', church: d === '그외' ? $('#church').value.trim() : '',
     code: $('#code').value.trim()
   };
@@ -181,6 +186,7 @@ function problem(f, isNew){
   if (!f.name) return ['이름을 입력해 주세요.', '#name'];
   if (!phoneOk(f.phone)) return ['휴대폰 번호를 010으로 시작하는 11자리로 입력해 주세요.', '#phone'];
   if (isNew && f.phone !== f.phone2) return ['휴대폰 번호 확인이 맞지 않아요.', '#phone2'];
+  if (!f.gender) return ['성별을 선택해 주세요.'];
   if (isNew && !f.reg) return ['가등록/완등록 중 하나를 선택해 주세요.'];
   if (!f.district) return ['지구를 선택해 주세요.', '#district'];
   if (DISTRICTS.includes(f.district) && !f.campus) return ['캠퍼스를 선택해 주세요.', '#campus'];
@@ -205,7 +211,7 @@ $('#enterBtn').onclick = async () => {
   if (pr) { toast(pr[0]); if (pr[1]) $(pr[1]).focus(); return; }
   const btn = $('#enterBtn'), label = btn.textContent; btn.disabled = true; btn.textContent = '저장 중…';
   const { data, error } = await sb.rpc('save_student', { p_name: f.name, p_phone: f.phone, p_reg_status: f.reg, p_district: f.district,
-    p_campus: f.campus, p_grade: f.grade, p_soon_role: f.soon, p_follow_district: f.follow, p_church: f.church, p_code: f.code, p_is_new: isNew });
+    p_campus: f.campus, p_grade: f.grade, p_soon_role: f.soon, p_follow_district: f.follow, p_church: f.church, p_code: f.code, p_is_new: isNew, p_gender: f.gender });
   btn.disabled = false; btn.textContent = label;
   if (error || !data?.ok) {
     toast(serverMsg(error, data));
@@ -228,6 +234,7 @@ $('#loginBtn').onclick = async () => {
   btn.disabled = false; btn.textContent = '로그인';
   if (error || !data?.ok) { toast(serverMsg(error, data)); return; }
   profile = { ...data.student, code }; saveProfile(profile);
+  if (!profile.gender) { askGender(); return; }
   showBoard();
 };
 $('#lPhone').addEventListener('keydown', e => { if (e.key === 'Enter') $('#loginBtn').click(); });
@@ -241,6 +248,13 @@ $('#logoutBtn').onclick = () => {
   showEntry('login');
 };
 
+function askGender(){
+  fillForm(profile); showEntry('edit');
+  $('#entryHint').textContent = '성별 항목이 새로 생겼어요. 성별을 선택하고 저장해 주세요.';
+  $('#cancelEditBtn').classList.add('hidden');
+  $('#genderSeg').scrollIntoView({ block: 'center' });
+  toast('성별을 선택해 주세요.');
+}
 function showEntry(m){
   mode = m === 'edit' ? mode : m; editMode = m === 'edit';
   syncSeg();
@@ -302,7 +316,7 @@ async function load(){
     const saved = loadProfile();
     if (saved?.name && saved?.phone) {
       const { data } = await sb.rpc('student_login', { p_name: saved.name, p_phone: saved.phone, p_code: saved.code || '' });
-      if (data?.ok) { profile = { ...data.student, code: saved.code || '' }; saveProfile(profile); showBoard(); }
+      if (data?.ok) { profile = { ...data.student, code: saved.code || '' }; saveProfile(profile); if (!profile.gender) askGender(); else showBoard(); }
       else { $('#lName').value = saved.name; $('#lPhone').value = fmtPhone(saved.phone); showEntry('login'); if (data?.message) toast(data.message); }
     } else showEntry('new');
   }
