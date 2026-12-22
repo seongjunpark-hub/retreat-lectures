@@ -355,7 +355,7 @@ function renderLectures(){
       <div class="bottom">
         <div class="seats"><span class="left">${full ? '마감' : '남은 자리 ' + (l.capacity - n)}</span><span>${n} / ${l.capacity}명</span></div>
         <div class="meter"><div style="width:${pct}%"></div></div>
-        <div class="admin-actions"><button class="ghost" data-edit="${l.id}">수정</button><button class="danger" data-del="${l.id}">삭제</button></div>
+        <div class="admin-actions"><button class="ghost" data-roster="${l.id}">신청자 명단</button><button class="ghost" data-edit="${l.id}">수정</button><button class="danger" data-del="${l.id}">삭제</button></div>
       </div>
     </article>`;
   }).join('') : `<div class="card empty" style="grid-column:1/-1">아직 등록된 특강이 없어요.<br><br><button onclick="openForm()">＋ 첫 특강 등록하기</button></div>`;
@@ -381,7 +381,16 @@ $('#saveLec').onclick = async () => {
   if (error) { toast('저장 실패: ' + error.message); return; }
   toast(editingId ? '수정했어요.' : '등록했어요.'); closeForm(); loadLectures();
 };
+function openRoster(id){
+  $$('.tabs button[data-tab]').forEach(x => x.classList.toggle('on', x.dataset.tab === 'byLecture'));
+  $$('[data-pane]').forEach(p => p.classList.toggle('hidden', p.dataset.pane !== 'byLecture'));
+  $('#blDistrict').value = '*';
+  const go = () => { renderByLecture(); const d = document.querySelector(`#enList details[data-id="${id}"]`); if (d) { d.open = true; d.scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
+  go(); loadEnrolls().then(go);
+}
 $('#lecList').onclick = async e => {
+  const ro = e.target.closest('[data-roster]')?.dataset.roster;
+  if (ro) { openRoster(ro); return; }
   const ed = e.target.closest('[data-edit]')?.dataset.edit, del = e.target.closest('[data-del]')?.dataset.del;
   if (ed) openForm(lectures.find(x => x.id === ed));
   if (del) {
@@ -453,7 +462,7 @@ function renderByLecture(){
         <span><span style="font-size:13px;font-weight:700;color:var(--accent)">특강 ${i + 1}</span><br>
           <b style="font-size:17px;color:var(--ink)">${esc(l.title)}</b><br>
           <span style="font-size:14px;color:var(--muted);font-weight:400">${esc(l.speaker_name)}${l.location ? ' · 📍 ' + esc(l.location) : ''}</span></span>
-        <span style="font-size:15px;color:${full ? 'var(--warn)' : 'var(--ink)'};font-weight:700;white-space:nowrap">${dsel === '*' ? '' : `${esc(fLabel)} ${rows.length}명 · `}${all.length} / ${l.capacity}명 ▾</span>
+        <span style="font-size:15px;color:${full ? 'var(--warn)' : 'var(--ink)'};font-weight:700;white-space:nowrap">${dsel === '*' ? '' : `${esc(fLabel)} ${rows.length}명 · `}${all.length} / ${l.capacity}명<br><span style="font-size:13px;color:var(--accent);font-weight:700">명단 보기 ▾</span></span>
       </summary>
       <div style="padding:0 20px 18px">
       ${rows.length ? `<div class="table-scroll"><table><tr><th>#</th><th>이름</th><th>성별</th><th>연락처</th><th>지구</th><th>캠퍼스/교회</th><th>학년</th><th>순</th><th>등록</th><th>참석</th><th>비고</th><th>신청</th>${me.role === 'owner' ? '<th></th>' : ''}</tr>
