@@ -66,7 +66,7 @@ alter table public.enrollments add column if not exists grade           text not
 alter table public.enrollments add column if not exists soon_role       text not null default '';  -- 순장 / 순원 / 해당 없음
 alter table public.enrollments add column if not exists follow_district text not null default '';  -- '그외'일 때 함께 참여하는 지구
 alter table public.enrollments add column if not exists church          text not null default '';  -- '그외'일 때 출석 교회
-alter table public.enrollments add column if not exists attendance      text not null default '';  -- 전참 / 부분참 (간사 입력)
+alter table public.enrollments add column if not exists attendance      text not null default '';  -- 전참 / 부분참 / 당일참 (간사 입력)
 -- 예전 규칙(시간대별 1개) → 새 규칙(1인 1특강)으로 바꾸기
 alter table public.enrollments drop constraint if exists enrollments_slot_student_name_student_phone_key;
 do $$ begin
@@ -93,7 +93,7 @@ create table if not exists public.students (
   updated_at      timestamptz not null default now(),
   unique (name, phone)
 );
-alter table public.students add column if not exists attendance text not null default '';  -- 전참 / 부분참 (간사 입력)
+alter table public.students add column if not exists attendance text not null default '';  -- 전참 / 부분참 / 당일참 (간사 입력)
 alter table public.students    add column if not exists gender text not null default '';  -- 남 / 여
 alter table public.enrollments add column if not exists gender text not null default '';
 
@@ -195,7 +195,7 @@ begin
   if p_reg_status is not null and p_reg_status not in ('가등록', '등록') then
     return json_build_object('ok', false, 'message', '등록 상태가 올바르지 않아요.');
   end if;
-  if p_attendance is not null and p_attendance not in ('', '전참', '부분참') then
+  if p_attendance is not null and p_attendance not in ('', '전참', '부분참', '당일참') then
     return json_build_object('ok', false, 'message', '참석 형태가 올바르지 않아요.');
   end if;
   update students set attendance = coalesce(p_attendance, attendance), reg_status = coalesce(p_reg_status, reg_status),

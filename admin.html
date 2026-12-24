@@ -678,7 +678,17 @@ function renderDistrict(){
   const rows = all.filter(st => (!q || st.name.includes(q)) && (only === 'all' || (only === 'yes') === !!lecOf(st)))
     .sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const ga = all.filter(st => st.reg_status !== '등록').length, applied = all.filter(lecOf).length;
-  $('#dStats').innerHTML = `<div><b>${all.length}</b><span>등록 학생</span></div><div><b>${applied}</b><span>특강 신청</span></div><div><b>${all.length - applied}</b><span>미신청</span></div><div><b>${ga}</b><span>가등록</span></div><div><b>${all.length - ga}</b><span>완등록</span></div><div><b>${all.filter(st => st.attendance === '부분참').length}</b><span>부분참</span></div><div><b>${all.filter(st => st.gender === '남').length} / ${all.filter(st => st.gender === '여').length}</b><span>남 / 여${all.some(st => !st.gender) ? ' (미정 ' + all.filter(st => !st.gender).length + ')' : ''}</span></div>`;
+  const mf = arr => { const m = arr.filter(st => st.gender === '남').length, f = arr.filter(st => st.gender === '여').length, u = arr.length - m - f;
+    return `<small class="mf">남 ${m} · 여 ${f}${u ? ' · 미정 ' + u : ''}</small>`; };
+  const att = v => all.filter(st => (st.attendance || '') === v);
+  const stay = all.filter(st => st.attendance === '전참' || st.attendance === '부분참');
+  const card = (n, label, arr) => `<div><b>${n}</b><span>${label}</span>${arr ? mf(arr) : ''}</div>`;
+  $('#dStats').innerHTML = card(all.length, '등록 학생', all) + card(applied, '특강 신청') + card(all.length - applied, '미신청')
+    + card(ga, '가등록') + card(all.length - ga, '완등록')
+    + `<div class="stat-break">참석 · 숙박</div>`
+    + card(att('전참').length, '전참', att('전참')) + card(att('부분참').length, '부분참', att('부분참')) + card(att('당일참').length, '당일참 (숙박 X)', att('당일참'))
+    + (att('').length ? card(att('').length, '참석 미정', att('')) : '')
+    + `<div class="stay">${'<b>' + stay.length + '</b><span>숙박 인원 (전참+부분참)</span>' + mf(stay)}</div>`;
   const phone = p => p.length === 11 ? p.replace(/(\d{3})(\d{4})(\d{4})/, '$1-$2-$3') : p;
   const showD = d === '*' || d === '그외';
   $('#dList').innerHTML = rows.length ? `<table><tr><th>이름</th><th>성별</th><th>연락처</th>${showD ? '<th>지구</th>' : ''}<th>캠퍼스/교회</th><th>학년</th><th>순</th><th>신청 특강</th><th>등록 상태</th><th>참석</th><th>비고</th><th></th></tr>
@@ -698,11 +708,12 @@ function renderDistrict(){
       <td><select data-att="${st.id}" style="width:auto;padding:6px 8px">
         <option value=""${!st.attendance ? ' selected' : ''}>미정</option>
         <option value="전참"${st.attendance === '전참' ? ' selected' : ''}>전참</option>
-        <option value="부분참"${st.attendance === '부분참' ? ' selected' : ''}>부분참</option></select></td>
+        <option value="부분참"${st.attendance === '부분참' ? ' selected' : ''}>부분참</option>
+        <option value="당일참"${st.attendance === '당일참' ? ' selected' : ''}>당일참</option></select></td>
       <td><input data-note="${st.id}" value="${esc(st.note || '')}" placeholder="${st.attendance === '부분참' ? '예: 화·수만 참석, 목 오전 귀가' : '메모'}" style="min-width:170px;padding:6px 8px"></td>
       <td><button class="danger small" data-delst="${st.id}">삭제</button></td>
     </tr>`; }).join('')}</table>
-    <p class="hint">등록 상태·참석은 고르는 즉시, 비고는 입력 후 다른 곳을 누르면 저장돼요. 부분참이면 비고에 언제 참석하는지 적어 주세요.</p>`
+    <p class="hint">등록 상태·참석은 고르는 즉시, 비고는 입력 후 다른 곳을 누르면 저장돼요. 부분참이면 비고에 언제 참석하는지 적어 주세요. 당일참은 숙박하지 않는 학생이에요.</p>`
     : `<p class="empty">${q || only !== 'all' ? '조건에 맞는 학생이 없어요.' : '아직 이 지구에서 등록한 학생이 없어요.'}</p>`;
 }
 async function patchEnroll(id, patch, el){
