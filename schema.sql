@@ -707,3 +707,26 @@ grant execute on function public.staff_set_gender(uuid, text) to authenticated;
 -- ---------------------------------------------------------
 insert into public.admins (email, role) values ('여기에-관리자-이메일@example.com', 'owner')
 on conflict do nothing;
+
+-- ---------------------------------------------------------
+-- 부분참 숙박 체크 (밤별) — 12/28(월) 밤, 12/29(화) 밤
+-- ---------------------------------------------------------
+alter table public.students add column if not exists stay_nights text not null default '';  -- 예: '28,29'
+
+create or replace function public.staff_set_nights(p_id uuid, p_nights text)
+returns json language plpgsql security definer set search_path = public as $$
+declare v text := coalesce(btrim(p_nights), ''); x text;
+begin
+  if not public.is_admin() then return json_build_object('ok', false, 'message', '권한이 없어요.'); end if;
+  if v <> '' then
+    foreach x in array string_to_array(v, ',') loop
+      if x not in ('28', '29') then return json_build_object('ok', false, 'message', '숙박 날짜가 올바르지 않아요.'); end if;
+    end loop;
+  end if;
+  update students set stay_nights = v, updated_at = now() where id = p_id;
+  if not found then return json_build_object('ok', false, 'message', '학생을 찾을 수 없어요.'); end if;
+  return json_build_object('ok', true);
+end;
+$$;
+revoke all on function public.staff_set_nights(uuid, text) from public, anon;
+grant execute on function public.staff_set_nights(uuid, text) to authenticated;

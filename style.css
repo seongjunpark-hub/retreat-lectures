@@ -136,3 +136,7 @@ th{color:var(--muted);font-weight:600;font-size:12px}
 .stat small.mf{display:block;margin-top:4px;font-size:12px;color:var(--muted,#9a9a9a);white-space:nowrap}
 .stat .stat-break{flex:0 0 100%;min-width:0;background:none!important;border:0!important;padding:6px 2px 0!important;font-size:13px;font-weight:700;color:var(--muted,#9a9a9a)}
 .stat .stay{border:1px solid #3f7a5f!important}
+.nbox{display:flex;flex-direction:column;gap:2px;margin-top:6px;font-size:12px;white-space:nowrap}
+.nbox label{display:flex;align-items:center;gap:4px;cursor:pointer}
+.nbox input{width:auto;margin:0}
+.nbox small{color:var(--warn)}

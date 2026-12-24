@@ -490,10 +490,10 @@ $('#csv').onclick = () => {
   const byId = Object.fromEntries(lectures.map(l => [l.id, l]));
   const enBy = Object.fromEntries(enrolls.map(e => [skey(e.student_name, e.student_phone), e]));
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const lines = [['이름','성별','연락처','지구','캠퍼스','함께참여지구','교회','학년','순장/순원','등록상태','참석','비고','신청특강','강사','장소','신청시각'].map(q).join(',')];
+  const lines = [['이름','성별','연락처','지구','캠퍼스','함께참여지구','교회','학년','순장/순원','등록상태','참석','숙박','비고','신청특강','강사','장소','신청시각'].map(q).join(',')];
   const list = students.length ? students : enrolls.map(e => ({ name: e.student_name, phone: e.student_phone, district: e.district, campus: e.campus, follow_district: e.follow_district, church: e.church, grade: e.grade, soon_role: e.soon_role, reg_status: e.reg_status, note: e.note }));
   list.forEach(st => { const e = enBy[skey(st.name, st.phone)], l = e ? byId[e.lecture_id] || {} : {};
-    lines.push([st.name, st.gender, st.phone, st.district, st.campus, st.follow_district, st.church, st.grade, st.soon_role, REG(st.reg_status), st.attendance, st.note,
+    lines.push([st.name, st.gender, st.phone, st.district, st.campus, st.follow_district, st.church, st.grade, st.soon_role, REG(st.reg_status), st.attendance, st.attendance ? (nightsOf(st).map(k => k + '일').join('·') || '안 함') : '', st.note,
       e ? l.title : '미신청', l.speaker_name, l.location, e ? new Date(e.created_at).toLocaleString('ko-KR') : ''].map(q).join(','));
   });
   const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
@@ -681,14 +681,13 @@ function renderDistrict(){
   const mf = arr => { const m = arr.filter(st => st.gender === '남').length, f = arr.filter(st => st.gender === '여').length, u = arr.length - m - f;
     return `<small class="mf">남 ${m} · 여 ${f}${u ? ' · 미정 ' + u : ''}</small>`; };
   const att = v => all.filter(st => (st.attendance || '') === v);
-  const stay = all.filter(st => st.attendance === '전참' || st.attendance === '부분참');
   const card = (n, label, arr) => `<div><b>${n}</b><span>${label}</span>${arr ? mf(arr) : ''}</div>`;
   $('#dStats').innerHTML = card(all.length, '등록 학생', all) + card(applied, '특강 신청') + card(all.length - applied, '미신청')
     + card(ga, '가등록') + card(all.length - ga, '완등록')
     + `<div class="stat-break">참석 · 숙박</div>`
     + card(att('전참').length, '전참', att('전참')) + card(att('부분참').length, '부분참', att('부분참')) + card(att('당일참').length, '당일참 (숙박 X)', att('당일참'))
     + (att('').length ? card(att('').length, '참석 미정', att('')) : '')
-    + `<div class="stay">${'<b>' + stay.length + '</b><span>숙박 인원 (전참+부분참)</span>' + mf(stay)}</div>`;
+    + NIGHTS.map(n => { const arr = all.filter(st => nightsOf(st).includes(n.k)); return `<div class="stay"><b>${arr.length}</b><span>🛏 ${n.label} 숙박</span>${mf(arr)}</div>`; }).join('');
   const phone = p => p.length === 11 ? p.replace(/(\d{3})(\d{4})(\d{4})/, '$1-$2-$3') : p;
   const showD = d === '*' || d === '그외';
   $('#dList').innerHTML = rows.length ? `<table><tr><th>이름</th><th>성별</th><th>연락처</th>${showD ? '<th>지구</th>' : ''}<th>캠퍼스/교회</th><th>학년</th><th>순</th><th>신청 특강</th><th>등록 상태</th><th>참석</th><th>비고</th><th></th></tr>
@@ -709,12 +708,23 @@ function renderDistrict(){
         <option value=""${!st.attendance ? ' selected' : ''}>미정</option>
         <option value="전참"${st.attendance === '전참' ? ' selected' : ''}>전참</option>
         <option value="부분참"${st.attendance === '부분참' ? ' selected' : ''}>부분참</option>
-        <option value="당일참"${st.attendance === '당일참' ? ' selected' : ''}>당일참</option></select></td>
+        <option value="당일참"${st.attendance === '당일참' ? ' selected' : ''}>당일참</option></select>
+        ${st.attendance === '부분참' ? `<div data-nbox="${st.id}" class="nbox${(st.stay_nights || '') ? '' : ' none'}">${NIGHTS.map(n => `<label><input type="checkbox" data-night="${n.k}" data-nid="${st.id}"${(st.stay_nights || '').split(',').includes(n.k) ? ' checked' : ''}> ${n.label}</label>`).join('')}${(st.stay_nights || '') ? '' : '<small>숙박 안 함</small>'}</div>` : ''}</td>
       <td><input data-note="${st.id}" value="${esc(st.note || '')}" placeholder="${st.attendance === '부분참' ? '예: 화·수만 참석, 목 오전 귀가' : '메모'}" style="min-width:170px;padding:6px 8px"></td>
       <td><button class="danger small" data-delst="${st.id}">삭제</button></td>
     </tr>`; }).join('')}</table>
-    <p class="hint">등록 상태·참석은 고르는 즉시, 비고는 입력 후 다른 곳을 누르면 저장돼요. 부분참이면 비고에 언제 참석하는지 적어 주세요. 당일참은 숙박하지 않는 학생이에요.</p>`
+    <p class="hint">등록 상태·참석은 고르는 즉시, 비고는 입력 후 다른 곳을 누르면 저장돼요. 부분참이면 비고에 언제 참석하는지 적어 주세요. 부분참은 자고 가는 밤을 체크해 주세요(체크 없으면 숙박 안 함). 전참은 모든 밤 숙박, 당일참은 숙박 안 함으로 계산돼요.</p>`
     : `<p class="empty">${q || only !== 'all' ? '조건에 맞는 학생이 없어요.' : '아직 이 지구에서 등록한 학생이 없어요.'}</p>`;
+}
+const NIGHTS = [{ k: '28', label: '28일(월) 밤' }, { k: '29', label: '29일(화) 밤' }];
+const nightsOf = st => st.attendance === '전참' ? NIGHTS.map(n => n.k) : st.attendance === '부분참' ? (st.stay_nights || '').split(',').filter(Boolean) : [];
+async function setNights(id, el){
+  const box = el.closest('[data-nbox]'); const v = [...box.querySelectorAll('input[data-night]:checked')].map(i => i.dataset.night).join(',');
+  box.querySelectorAll('input').forEach(i => i.disabled = true);
+  const { data, error } = await sb.rpc('staff_set_nights', { p_id: id, p_nights: v });
+  box.querySelectorAll('input').forEach(i => i.disabled = false);
+  if (error || !data?.ok) { toast('저장 실패: ' + (error?.message || data?.message || '')); el.checked = !el.checked; return; }
+  students.find(x => x.id === id).stay_nights = v; toast('저장했어요.'); renderDistrict();
 }
 async function patchEnroll(id, patch, el){
   el.disabled = true;
@@ -746,6 +756,7 @@ $('#dList').addEventListener('click', async e => {
 $('#dList').addEventListener('change', e => {
   const reg = e.target.dataset.reg, note = e.target.dataset.note, att = e.target.dataset.att, gid = e.target.dataset.gender;
   if (gid) { setGender(gid, e.target.value, e.target); return; }
+  if (e.target.dataset.nid) { setNights(e.target.dataset.nid, e.target); return; }
   if (att) patchEnroll(att, { attendance: e.target.value }, e.target);
   if (reg) patchEnroll(reg, { reg_status: e.target.value }, e.target);
   if (note) patchEnroll(note, { note: e.target.value.trim().slice(0, 100) }, e.target);
