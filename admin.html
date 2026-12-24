@@ -83,7 +83,7 @@
           <input id="dEtc" class="hidden" placeholder="지구 이름 (예: 대구)" style="width:170px">
           <button class="ghost small hidden" id="backMine">내 지구로</button>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><select id="dFilter" style="width:auto"><option value="all">모두</option><option value="yes">특강 신청</option><option value="no">미신청</option></select><input id="dSearch" placeholder="이름 검색" style="width:150px"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><select id="dRole" style="width:auto"><option value="">순 전체</option><option value="순장">순장</option><option value="순원">순원</option><option value="해당 없음">해당 없음</option></select><select id="dFilter" style="width:auto"><option value="all">모두</option><option value="yes">특강 신청</option><option value="no">미신청</option></select><input id="dSearch" placeholder="이름 검색" style="width:150px"></div>
       </div>
       <div class="stat" id="dStats" style="margin-top:14px"></div>
     </div>
@@ -637,6 +637,7 @@ $('#miSave').onclick = async () => {
 };
 $('#dSearch').oninput = () => renderDistrict();
 $('#dFilter').onchange = () => renderDistrict();
+$('#dRole').onchange = () => renderDistrict();
 
 function inDistrict(e, d){
   if (d === '*') return true;
@@ -673,7 +674,8 @@ function renderDistrict(){
   }
   const camp = $('#dCampus').classList.contains('hidden') ? '' : $('#dCampus').value;
   $('#backMine').classList.toggle('hidden', isMineView() || !me.district);
-  const all = students.filter(st => inDistrict(st, d) && campusMatch(st, camp));
+  const role = $('#dRole').value;
+  const all = students.filter(st => inDistrict(st, d) && campusMatch(st, camp) && (!role || (st.soon_role || '') === role));
   const lecOf = st => enBy[skey(st.name, st.phone)];
   const rows = all.filter(st => (!q || st.name.includes(q)) && (only === 'all' || (only === 'yes') === !!lecOf(st)))
     .sort((a, b) => a.name.localeCompare(b.name, 'ko'));
