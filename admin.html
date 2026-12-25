@@ -87,6 +87,7 @@
       </div>
       <div class="stat" id="dStats" style="margin-top:14px"></div>
     </div>
+    <div id="dSfBar"></div>
     <div class="card table-scroll" id="dList"></div>
   </section>
 
@@ -638,6 +639,15 @@ $('#miSave').onclick = async () => {
 $('#dSearch').oninput = () => renderDistrict();
 $('#dFilter').onchange = () => renderDistrict();
 $('#dRole').onchange = () => renderDistrict();
+let statFilter = '';
+function pickStat(key){
+  statFilter = (statFilter === key || key === 'all') ? '' : key;
+  renderDistrict();
+  (statFilter ? $('#dSfBar') : $('#dList')).scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+$('#dStats').addEventListener('click', e => { const c = e.target.closest('[data-sf]'); if (c) pickStat(c.dataset.sf); });
+$('#dStats').addEventListener('keydown', e => { const c = e.target.closest('[data-sf]'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pickStat(c.dataset.sf); } });
+document.addEventListener('click', e => { if (e.target.closest('[data-sfclear]')) { statFilter = ''; renderDistrict(); } });
 
 function inDistrict(e, d){
   if (d === '*') return true;
@@ -677,19 +687,30 @@ function renderDistrict(){
   const role = $('#dRole').value;
   const all = students.filter(st => inDistrict(st, d) && campusMatch(st, camp) && (!role || (st.soon_role || '') === role));
   const lecOf = st => enBy[skey(st.name, st.phone)];
-  const rows = all.filter(st => (!q || st.name.includes(q)) && (only === 'all' || (only === 'yes') === !!lecOf(st)))
-    .sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const SF = {
+    all: ['등록 학생', () => true], applied: ['특강 신청', st => !!lecOf(st)], notApplied: ['미신청', st => !lecOf(st)],
+    ga: ['가등록', st => st.reg_status !== '등록'], full: ['완등록', st => st.reg_status === '등록'],
+    'att:전참': ['전참', st => st.attendance === '전참'], 'att:부분참': ['부분참', st => st.attendance === '부분참'],
+    'att:당일참': ['당일참', st => st.attendance === '당일참'], 'att:': ['참석 미정', st => !st.attendance],
+    ...Object.fromEntries(NIGHTS.map(n => ['night:' + n.k, [n.label + ' 숙박', st => nightsOf(st).includes(n.k)]]))
+  };
+  if (!SF[statFilter]) statFilter = '';
+  const sfFn = statFilter ? SF[statFilter][1] : () => true;
+  const gOrd = g => g === '남' ? 0 : g === '여' ? 1 : 2;
+  const rows = all.filter(st => sfFn(st) && (!q || st.name.includes(q)) && (only === 'all' || (only === 'yes') === !!lecOf(st)))
+    .sort((a, b) => (statFilter && statFilter !== 'all' ? gOrd(a.gender) - gOrd(b.gender) : 0) || a.name.localeCompare(b.name, 'ko'));
   const ga = all.filter(st => st.reg_status !== '등록').length, applied = all.filter(lecOf).length;
   const mf = arr => { const m = arr.filter(st => st.gender === '남').length, f = arr.filter(st => st.gender === '여').length, u = arr.length - m - f;
     return `<small class="mf">남 ${m} · 여 ${f}${u ? ' · 미정 ' + u : ''}</small>`; };
   const att = v => all.filter(st => (st.attendance || '') === v);
-  const card = (n, label, arr) => `<div><b>${n}</b><span>${label}</span>${arr ? mf(arr) : ''}</div>`;
-  $('#dStats').innerHTML = card(all.length, '등록 학생', all) + card(applied, '특강 신청') + card(all.length - applied, '미신청')
-    + card(ga, '가등록') + card(all.length - ga, '완등록')
-    + `<div class="stat-break">참석 · 숙박</div>`
-    + card(att('전참').length, '전참', att('전참')) + card(att('부분참').length, '부분참', att('부분참')) + card(att('당일참').length, '당일참 (숙박 X)', att('당일참'))
-    + (att('').length ? card(att('').length, '참석 미정', att('')) : '')
-    + NIGHTS.map(n => { const arr = all.filter(st => nightsOf(st).includes(n.k)); return `<div class="stay"><b>${arr.length}</b><span>🛏 ${n.label} 숙박</span>${mf(arr)}</div>`; }).join('');
+  const card = (key, n, label, arr, cls = '') => `<div data-sf="${key}" class="sfc ${cls}${statFilter === key ? ' on' : ''}" role="button" tabindex="0"><b>${n}</b><span>${label}</span>${arr ? mf(arr) : ''}</div>`;
+  $('#dStats').innerHTML = card('all', all.length, '등록 학생', all) + card('applied', applied, '특강 신청') + card('notApplied', all.length - applied, '미신청')
+    + card('ga', ga, '가등록') + card('full', all.length - ga, '완등록')
+    + `<div class="stat-break">참석 · 숙박 <small style="font-weight:400">— 칸을 누르면 아래에 그 학생들만 보여요</small></div>`
+    + card('att:전참', att('전참').length, '전참', att('전참')) + card('att:부분참', att('부분참').length, '부분참', att('부분참')) + card('att:당일참', att('당일참').length, '당일참 (숙박 X)', att('당일참'))
+    + (att('').length ? card('att:', att('').length, '참석 미정', att('')) : '')
+    + NIGHTS.map(n => { const arr = all.filter(st => nightsOf(st).includes(n.k)); return card('night:' + n.k, arr.length, `🛏 ${n.label} 숙박`, arr, 'stay'); }).join('');
+  $('#dSfBar').innerHTML = statFilter && statFilter !== 'all' ? `<div class="sfbar"><span>📋 <b>${esc(SF[statFilter][0])}</b> ${rows.length}명 <small style="opacity:.75">남→여 순</small></span><button class="ghost small" data-sfclear>전체 보기</button></div>` : '';
   const phone = p => p.length === 11 ? p.replace(/(\d{3})(\d{4})(\d{4})/, '$1-$2-$3') : p;
   const showD = d === '*' || d === '그외';
   $('#dList').innerHTML = rows.length ? `<table><tr><th>이름</th><th>성별</th><th>연락처</th>${showD ? '<th>지구</th>' : ''}<th>캠퍼스/교회</th><th>학년</th><th>순</th><th>신청 특강</th><th>등록 상태</th><th>참석</th><th>비고</th><th>가입일</th><th></th></tr>
@@ -717,7 +738,7 @@ function renderDistrict(){
       <td><button class="danger small" data-delst="${st.id}">삭제</button></td>
     </tr>`; }).join('')}</table>
     <p class="hint">등록 상태·참석은 고르는 즉시, 비고는 입력 후 다른 곳을 누르면 저장돼요. 부분참이면 비고에 언제 참석하는지 적어 주세요. 부분참은 자고 가는 밤을 체크해 주세요(체크 없으면 숙박 안 함). 전참은 모든 밤 숙박, 당일참은 숙박 안 함으로 계산돼요.</p>`
-    : `<p class="empty">${q || only !== 'all' ? '조건에 맞는 학생이 없어요.' : '아직 이 지구에서 등록한 학생이 없어요.'}</p>`;
+    : `<p class="empty">${q || only !== 'all' || statFilter ? '조건에 맞는 학생이 없어요.' : '아직 이 지구에서 등록한 학생이 없어요.'}</p>`;
 }
 const NIGHTS = [{ k: '28', label: '28일(월) 밤' }, { k: '29', label: '29일(화) 밤' }];
 const nightsOf = st => st.attendance === '전참' ? NIGHTS.map(n => n.k) : st.attendance === '부분참' ? (st.stay_nights || '').split(',').filter(Boolean) : [];

@@ -140,3 +140,9 @@ th{color:var(--muted);font-weight:600;font-size:12px}
 .nbox label{display:flex;align-items:center;gap:4px;cursor:pointer}
 .nbox input{width:auto;margin:0}
 .nbox small{color:var(--warn)}
+.stat .sfc{cursor:pointer;transition:transform .08s,border-color .15s;border:1px solid transparent}
+.stat .sfc:active{transform:scale(.97)}
+.stat .sfc.on{border:2px solid var(--accent)!important;background:var(--accent-soft)}
+.sfbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0 0;padding:10px 14px;border-radius:12px;background:var(--accent-soft);color:var(--accent);font-size:14px;scroll-margin-top:12px}
+.sfbar button{white-space:nowrap;flex:none}
+.sfbar{margin-bottom:12px}
